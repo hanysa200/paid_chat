@@ -1,0 +1,1116 @@
+import 'dart:math';
+import 'package:flutter/material.dart';
+
+void main() => runApp(const PaidChatApp());
+
+class PaidChatApp extends StatelessWidget {
+  const PaidChatApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'لايف صوتي',
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: Colors.deepPurple,
+        brightness: Brightness.dark,
+      ),
+      builder: (context, child) =>
+          Directionality(textDirection: TextDirection.rtl, child: child!),
+      home: const Home(),
+    );
+  }
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  int index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      const RoomsScreen(),
+      const SocialScreen(),
+      const InboxScreen(),
+      const WalletScreen(),
+      const ProfileScreen(),
+    ];
+    return Scaffold(
+      body: pages[index],
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (i) => setState(() => index = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.mic), label: 'الغرف'),
+          NavigationDestination(icon: Icon(Icons.groups), label: 'المجتمع'),
+          NavigationDestination(icon: Icon(Icons.chat), label: 'الرسائل'),
+          NavigationDestination(icon: Icon(Icons.wallet), label: 'المحفظة'),
+          NavigationDestination(icon: Icon(Icons.person), label: 'حسابي'),
+        ],
+      ),
+    );
+  }
+}
+
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(title: const Text('حسابي')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const CircleAvatar(radius: 40, child: Icon(Icons.person, size: 40)),
+            Center(child: Text('${store.me}  |  VIP ${store.vip}')),
+            Center(child: Text('مشترياتك: ${store.owned.join('، ')}')),
+            const SizedBox(height: 16),
+            const Text('تجربة الصلاحيات (للنسخة التجريبية فقط)'),
+            DropdownButton<Role>(
+              isExpanded: true,
+              value: store.role,
+              items: [
+                for (final r in Role.values)
+                  DropdownMenuItem(value: r, child: Text(roleNames[r]!)),
+              ],
+              onChanged: (r) => store.update(() => store.role = r!),
+            ),
+            if (store.role != Role.user)
+              FilledButton.icon(
+                icon: const Icon(Icons.admin_panel_settings),
+                label: const Text('لوحة التحكم'),
+                onPressed: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const AdminScreen())),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ===== البيانات =====
+enum Role { user, moderator, admin, superAdmin }
+
+const roleNames = {
+  Role.user: 'مستخدم',
+  Role.moderator: 'مشرف دعم',
+  Role.admin: 'أدمن',
+  Role.superAdmin: 'سوبر أدمن',
+};
+
+class Gift {
+  Gift(this.name, this.icon, this.price, {this.lucky = false});
+  final String name;
+  final String icon;
+  int price;
+  final bool lucky;
+}
+
+class Seat {
+  String? user;
+  bool locked = false;
+  bool muted = false;
+}
+
+class Room {
+  Room(this.title, this.owner, {int seatCount = 8, this.password}) {
+    resize(seatCount);
+  }
+  final String title;
+  final String owner;
+  String? password;
+  bool closed = false;
+  bool music = false;
+  int background = 0;
+  final List<Seat> seats = [];
+  final List<String> messages = ['أهلاً بكم في الغرفة'];
+  final Set<String> moderators = {};
+
+  void resize(int n) {
+    while (seats.length < n) {
+      seats.add(Seat());
+    }
+    if (seats.length > n) seats.removeRange(n, seats.length);
+  }
+}
+
+class ShopItem {
+  ShopItem(this.name, this.type, this.price);
+  final String name;
+  final String type;
+  final int price;
+}
+
+class Moment {
+  Moment(this.author, this.text);
+  final String author;
+  final String text;
+  int likes = 0;
+  final List<String> comments = [];
+}
+
+class Withdrawal {
+  Withdrawal(this.user, this.diamonds);
+  final String user;
+  final int diamonds;
+  String status = 'معلق';
+}
+
+class Agency {
+  Agency(this.name, this.manager, this.hosts, this.share);
+  final String name;
+  final String manager;
+  final Map<String, int> hosts;
+  final int share;
+}
+
+class AppStore extends ChangeNotifier {
+  final String me = 'أنا';
+  Role role = Role.user;
+  int coins = 5000;
+  int diamonds = 200;
+  int vip = 0;
+  int commission = 30;
+  int minWithdraw = 100;
+  int earnings = 0;
+  final List<String> history = [];
+  final Set<String> owned = {};
+  final Set<String> banned = {};
+  final List<String> users = ['أحمد', 'سارة', 'محمود', 'نور'];
+  final List<String> admins = ['مدير النظام'];
+  final Map<String, bool> gateways = {
+    'Google Play': true,
+    'Apple Pay': false,
+    'Stripe': false,
+    'وكلاء الشحن': true,
+  };
+  final Map<String, int> received = {'سارة': 900, 'أحمد': 650, 'نور': 400};
+
+  final List<Gift> gifts = [
+    Gift('وردة', '🌹', 10),
+    Gift('قلب', '❤️', 50),
+    Gift('تاج', '👑', 500),
+    Gift('سيارة', '🏎️', 1000),
+    Gift('صندوق الحظ', '🎁', 100, lucky: true),
+  ];
+  final List<ShopItem> shop = [
+    ShopItem('إطار ذهبي', 'إطارات', 800),
+    ShopItem('إطار ناري', 'إطارات', 1200),
+    ShopItem('فقاعة ملكية', 'فقاعات الدردشة', 500),
+    ShopItem('دخول بالسيارة', 'تأثيرات الدخول', 1500),
+    ShopItem('خلفية النجوم', 'خلفيات', 600),
+  ];
+  final List<Room> rooms = [
+    Room('سهرة الأصدقاء', 'سارة'),
+    Room('غرفة الطرب', 'أحمد', seatCount: 12),
+    Room('غرفة خاصة', 'نور', password: '1234'),
+  ];
+  final List<Moment> moments = [Moment('سارة', 'يومكم سعيد')];
+  final List<Withdrawal> withdrawals = [Withdrawal('أحمد', 500)];
+  final List<String> reports = ['بلاغ على محمود: إزعاج', 'بلاغ على منشور'];
+  final List<String> tickets = ['مشكلة في الشحن - نور'];
+  final List<Agency> agencies = [
+    Agency('وكالة النجوم', 'خالد', {'سارة': 900, 'نور': 400}, 20),
+  ];
+  final Map<String, List<String>> chats = {
+    'سارة': ['سارة: أهلاً'],
+    'أحمد': ['أحمد: تعال الغرفة'],
+  };
+
+  /// تحديث الواجهة بعد أي تعديل
+  void update(VoidCallback change) {
+    change();
+    notifyListeners();
+  }
+
+  bool spend(int amount, String reason) {
+    if (amount > coins) return false;
+    coins -= amount;
+    history.insert(0, '$reason: -$amount عملة');
+    notifyListeners();
+    return true;
+  }
+
+  void recharge(int amount) => update(() {
+        coins += amount;
+        history.insert(0, 'شحن تجريبي: +$amount عملة');
+      });
+
+  String sendGift(Room room, String to, Gift gift) {
+    if (!spend(gift.price, 'هدية ${gift.name}')) return 'رصيدك لا يكفي';
+    final cut = gift.price * commission ~/ 100;
+    earnings += cut;
+    received[to] = (received[to] ?? 0) + gift.price - cut;
+    if (to == me) diamonds += gift.price - cut;
+    room.messages.add('$me أرسل ${gift.icon} إلى $to');
+    if (gift.lucky) {
+      // مكافأة تجريبية فقط
+      final back = Random().nextInt(5) == 0 ? gift.price * 2 : 0;
+      coins += back;
+      room.messages.add(back > 0 ? 'مبروك! ربحت $back عملة' : 'حظ أوفر');
+    }
+    notifyListeners();
+    return 'تم إرسال الهدية';
+  }
+
+  bool exchange(int amount) {
+    if (amount > diamonds) return false;
+    update(() {
+      diamonds -= amount;
+      coins += amount;
+      history.insert(0, 'استبدال $amount ماسة بعملات');
+    });
+    return true;
+  }
+
+  bool withdraw(int amount) {
+    if (amount < minWithdraw || amount > diamonds) return false;
+    update(() {
+      diamonds -= amount;
+      withdrawals.add(Withdrawal(me, amount));
+      history.insert(0, 'طلب سحب $amount ماسة');
+    });
+    return true;
+  }
+
+  void decide(Withdrawal w, bool ok) => update(() {
+        w.status = ok ? 'مقبول' : 'مرفوض';
+        if (!ok && w.user == me) diamonds += w.diamonds;
+      });
+}
+
+final store = AppStore();
+
+void toast(BuildContext context, String text) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+Future<String?> askText(BuildContext context, String title) {
+  var value = '';
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: TextField(autofocus: true, onChanged: (v) => value = v),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, value.trim()),
+            child: const Text('موافق')),
+      ],
+    ),
+  );
+}
+
+// ===== الغرف =====
+class RoomsScreen extends StatelessWidget {
+  const RoomsScreen({super.key});
+
+  Future<void> open(BuildContext context, Room room) async {
+    if (store.banned.contains(store.me)) {
+      toast(context, 'حسابك محظور');
+      return;
+    }
+    if (room.password != null && room.owner != store.me) {
+      final p = await askText(context, 'كلمة مرور الغرفة (التجربة: 1234)');
+      if (!context.mounted) return;
+      if (p != room.password) {
+        toast(context, 'كلمة المرور خطأ');
+        return;
+      }
+    }
+    if (store.owned.contains('دخول بالسيارة')) {
+      store.update(() => room.messages.add('🏎️ ${store.me} دخل بالسيارة'));
+    }
+    Navigator.push(
+        context, MaterialPageRoute(builder: (_) => RoomPage(room: room)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(title: const Text('الغرف الصوتية')),
+        floatingActionButton: FloatingActionButton.extended(
+          icon: const Icon(Icons.add),
+          label: const Text('غرفة جديدة'),
+          onPressed: () async {
+            final name = await askText(context, 'اسم الغرفة');
+            if (name == null || name.isEmpty) return;
+            store.update(() => store.rooms.add(Room(name, store.me)));
+          },
+        ),
+        body: ListView(
+          children: [
+            for (final r in store.rooms.where((r) => !r.closed))
+              Card(
+                child: ListTile(
+                  leading: Icon(r.password == null ? Icons.mic : Icons.lock),
+                  title: Text(r.title),
+                  subtitle:
+                      Text('صاحب الغرفة: ${r.owner} - ${r.seats.length} مقعد'),
+                  onTap: () => open(context, r),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class RoomPage extends StatefulWidget {
+  const RoomPage({super.key, required this.room});
+  final Room room;
+
+  @override
+  State<RoomPage> createState() => _RoomPageState();
+}
+
+class _RoomPageState extends State<RoomPage> {
+  final input = TextEditingController();
+  Room get room => widget.room;
+
+  bool get canManage =>
+      room.owner == store.me ||
+      room.moderators.contains(store.me) ||
+      store.role == Role.admin ||
+      store.role == Role.superAdmin;
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  void sheet(List<Widget> Function(BuildContext) items) {
+    showModalBottomSheet(
+      context: context,
+      builder: (c) =>
+          SafeArea(child: ListView(shrinkWrap: true, children: items(c))),
+    );
+  }
+
+  Widget action(BuildContext c, String label, VoidCallback run) => ListTile(
+        title: Text(label),
+        onTap: () {
+          Navigator.pop(c);
+          store.update(run);
+        },
+      );
+
+  void seatTap(Seat seat) {
+    final mine = seat.user == store.me;
+    sheet((c) => [
+          if (seat.user == null && !seat.locked)
+            action(c, 'اصعد على المايك', () {
+              for (final s in room.seats) {
+                if (s.user == store.me) s.user = null;
+              }
+              seat.user = store.me;
+              seat.muted = false;
+            }),
+          if (seat.user == null && canManage)
+            action(c, 'دعوة سارة للمايك', () => seat.user = 'سارة'),
+          if (mine) action(c, 'انزل من المايك', () => seat.user = null),
+          if (seat.user != null && (mine || canManage))
+            action(c, seat.muted ? 'إلغاء الكتم' : 'كتم الصوت',
+                () => seat.muted = !seat.muted),
+          if (canManage)
+            action(c, seat.locked ? 'فتح المقعد' : 'قفل المقعد', () {
+              seat.locked = !seat.locked;
+              if (seat.locked) seat.user = null;
+            }),
+          if (canManage && seat.user != null && !mine) ...[
+            action(c, 'تعيين مشرف للغرفة',
+                () => room.moderators.add(seat.user!)),
+            action(c, 'طرد من الغرفة', () {
+              room.messages.add('تم طرد ${seat.user}');
+              seat.user = null;
+            }),
+          ],
+        ]);
+  }
+
+  void giftSheet() {
+    final targets = {
+      room.owner,
+      for (final s in room.seats)
+        if (s.user != null) s.user!,
+    };
+    sheet((c) => [
+          for (final g in store.gifts)
+            ExpansionTile(
+              leading: Text(g.icon, style: const TextStyle(fontSize: 28)),
+              title: Text('${g.name} - ${g.price} عملة'),
+              children: [
+                for (final t in targets)
+                  ListTile(
+                    title: Text('إرسال إلى $t'),
+                    onTap: () {
+                      Navigator.pop(c);
+                      toast(context, store.sendGift(room, t, g));
+                    },
+                  ),
+              ],
+            ),
+        ]);
+  }
+
+  void settings() {
+    sheet((c) => [
+          for (final n in [8, 10, 12, 16])
+            action(c, 'عدد المقاعد: $n', () => room.resize(n)),
+          action(c, 'تغيير الخلفية',
+              () => room.background = (room.background + 1) % 3),
+          action(c, room.music ? 'إيقاف الموسيقى' : 'تشغيل الموسيقى (شكل فقط)',
+              () => room.music = !room.music),
+          ListTile(
+            title: const Text('تعيين كلمة مرور (اتركها فارغة للإلغاء)'),
+            onTap: () async {
+              Navigator.pop(c);
+              final p = await askText(context, 'كلمة المرور');
+              if (p == null) return;
+              store.update(() => room.password = p.isEmpty ? null : p);
+            },
+          ),
+        ]);
+  }
+
+  void games() {
+    void play(String result) => room.messages.add('${store.me}: $result');
+    sheet((c) => [
+          action(c, '🎲 النرد', () => play('النرد ${Random().nextInt(6) + 1}')),
+          action(c, '✊ حجر ورقة مقص',
+              () => play(['حجر', 'ورقة', 'مقص'][Random().nextInt(3)])),
+        ]);
+  }
+
+  void send() {
+    final text = input.text.trim();
+    if (text.isEmpty) return;
+    final bubble = store.owned.contains('فقاعة ملكية') ? '👑 ' : '';
+    store.update(() => room.messages.add('$bubble${store.me}: $text'));
+    input.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const backgrounds = [
+      Color(0xFF1B1035),
+      Color(0xFF06283D),
+      Color(0xFF3D0A21),
+    ];
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        backgroundColor: backgrounds[room.background],
+        appBar: AppBar(
+          title: Text(room.title + (room.music ? ' 🎵' : '')),
+          actions: [
+            IconButton(onPressed: games, icon: const Icon(Icons.casino)),
+            if (canManage)
+              IconButton(onPressed: settings, icon: const Icon(Icons.settings)),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                flex: 3,
+                child: GridView.count(
+                  crossAxisCount: 4,
+                  childAspectRatio: 0.85,
+                  children: [
+                    for (var i = 0; i < room.seats.length; i++)
+                      InkWell(
+                        onTap: () => seatTap(room.seats[i]),
+                        child: Column(
+                          children: [
+                            CircleAvatar(
+                              radius: 28,
+                              child: Icon(room.seats[i].locked
+                                  ? Icons.lock
+                                  : room.seats[i].user == null
+                                      ? Icons.add
+                                      : room.seats[i].muted
+                                          ? Icons.mic_off
+                                          : Icons.mic),
+                            ),
+                            Text(room.seats[i].user ?? '${i + 1}',
+                                overflow: TextOverflow.ellipsis),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: ListView(
+                  reverse: true,
+                  padding: const EdgeInsets.all(8),
+                  children: [
+                    for (final m in room.messages.reversed) Text(m),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: input,
+                      onSubmitted: (_) => send(),
+                      decoration: const InputDecoration(hintText: 'اكتب رسالة'),
+                    ),
+                  ),
+                  IconButton(onPressed: send, icon: const Icon(Icons.send)),
+                  IconButton(
+                      onPressed: giftSheet,
+                      icon: const Icon(Icons.card_giftcard)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ===== المجتمع =====
+class SocialScreen extends StatelessWidget {
+  const SocialScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 3,
+      child: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          final top = store.received.entries.toList()
+            ..sort((a, b) => b.value.compareTo(a.value));
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('المجتمع'),
+              bottom: const TabBar(tabs: [
+                Tab(text: 'اللحظات'),
+                Tab(text: 'المتصدرين'),
+                Tab(text: 'الوكالات'),
+              ]),
+            ),
+            body: TabBarView(children: [
+              ListView(children: [
+                TextButton.icon(
+                  icon: const Icon(Icons.edit),
+                  label: const Text('منشور جديد'),
+                  onPressed: () async {
+                    final t = await askText(context, 'بماذا تفكر؟');
+                    if (t == null || t.isEmpty) return;
+                    store.update(() =>
+                        store.moments.insert(0, Moment(store.me, t)));
+                  },
+                ),
+                for (final m in store.moments)
+                  Card(
+                    child: Column(children: [
+                      ListTile(title: Text(m.author), subtitle: Text(m.text)),
+                      for (final c in m.comments) Text(c),
+                      Row(children: [
+                        TextButton.icon(
+                          icon: const Icon(Icons.favorite),
+                          label: Text('${m.likes}'),
+                          onPressed: () => store.update(() => m.likes++),
+                        ),
+                        TextButton(
+                          child: const Text('تعليق'),
+                          onPressed: () async {
+                            final t = await askText(context, 'تعليقك');
+                            if (t == null || t.isEmpty) return;
+                            store.update(
+                                () => m.comments.add('${store.me}: $t'));
+                          },
+                        ),
+                        TextButton(
+                          child: const Text('إبلاغ'),
+                          onPressed: () {
+                            store.update(() => store.reports
+                                .add('بلاغ على منشور ${m.author}'));
+                            toast(context, 'تم إرسال البلاغ');
+                          },
+                        ),
+                      ]),
+                    ]),
+                  ),
+              ]),
+              ListView(children: [
+                for (var i = 0; i < top.length; i++)
+                  ListTile(
+                    leading: CircleAvatar(child: Text('${i + 1}')),
+                    title: Text(top[i].key),
+                    trailing: Text('${top[i].value} 💎'),
+                  ),
+              ]),
+              ListView(children: [
+                for (final a in store.agencies)
+                  ExpansionTile(
+                    initiallyExpanded: true,
+                    title: Text(a.name),
+                    subtitle:
+                        Text('المدير: ${a.manager} - النسبة ${a.share}%'),
+                    children: [
+                      for (final h in a.hosts.entries)
+                        ListTile(
+                          title: Text(h.key),
+                          subtitle: LinearProgressIndicator(
+                              value: (h.value / 1000).clamp(0.0, 1.0)),
+                          trailing: Text(
+                              'ربح الوكالة ${h.value * a.share ~/ 100}'),
+                        ),
+                    ],
+                  ),
+              ]),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ===== الرسائل =====
+class InboxScreen extends StatelessWidget {
+  const InboxScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          title: const Text('الرسائل'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.support_agent),
+              onPressed: () async {
+                final t = await askText(context, 'اكتب مشكلتك للدعم الفني');
+                if (t == null || t.isEmpty) return;
+                store.update(() => store.tickets.add('$t - ${store.me}'));
+                if (context.mounted) toast(context, 'تم فتح تذكرة');
+              },
+            ),
+          ],
+        ),
+        body: ListView(
+          children: [
+            for (final c in store.chats.entries)
+              ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.person)),
+                title: Text(c.key),
+                subtitle: Text(c.value.last),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => ChatScreen(name: c.key)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key, required this.name});
+  final String name;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  static const price = 5;
+  final input = TextEditingController();
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  void send() {
+    final text = input.text.trim();
+    if (text.isEmpty) return;
+    if (!store.spend(price, 'رسالة إلى ${widget.name}')) {
+      toast(context, 'رصيدك لا يكفي');
+      return;
+    }
+    store.update(
+        () => store.chats[widget.name]!.add('${store.me}: $text'));
+    input.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          title: Text(widget.name),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.flag),
+              onPressed: () {
+                store.update(
+                    () => store.reports.add('بلاغ على ${widget.name}'));
+                toast(context, 'تم إرسال البلاغ');
+              },
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    for (final m in store.chats[widget.name]!)
+                      Card(
+                        child: Padding(
+                            padding: const EdgeInsets.all(10), child: Text(m)),
+                      ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: input,
+                      onSubmitted: (_) => send(),
+                      decoration: const InputDecoration(
+                          hintText: 'الرسالة بـ $price عملات'),
+                    ),
+                  ),
+                  IconButton(onPressed: send, icon: const Icon(Icons.send)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ===== المحفظة =====
+class WalletScreen extends StatelessWidget {
+  const WalletScreen({super.key});
+
+  Future<void> convert(BuildContext context, bool cash) async {
+    final t = await askText(context, 'عدد الماس (أرقام إنجليزية)');
+    if (t == null || !context.mounted) return;
+    final n = int.tryParse(t) ?? 0;
+    final ok = n > 0 && (cash ? store.withdraw(n) : store.exchange(n));
+    toast(context, ok ? 'تم' : 'قيمة غير صالحة أو أقل من حد السحب');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(title: const Text('المحفظة')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              child: ListTile(
+                title: Text('العملات: ${store.coins} 🪙'),
+                subtitle: Text('الماس: ${store.diamonds} 💎'),
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final n in [100, 1000, 5000])
+                  FilledButton(
+                    onPressed: () => store.recharge(n),
+                    child: Text('شحن $n'),
+                  ),
+                OutlinedButton(
+                  onPressed: () => convert(context, false),
+                  child: const Text('استبدال ماس'),
+                ),
+                OutlinedButton(
+                  onPressed: () => convert(context, true),
+                  child: const Text('طلب سحب'),
+                ),
+              ],
+            ),
+            ListTile(
+              leading: const Icon(Icons.store),
+              title: const Text('المتجر و VIP'),
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const ShopScreen())),
+            ),
+            const Divider(),
+            for (final h in store.history) ListTile(title: Text(h)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ===== المتجر =====
+class ShopScreen extends StatelessWidget {
+  const ShopScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(title: Text('المتجر - ${store.coins} 🪙')),
+        body: ListView(
+          children: [
+            Card(
+              child: ListTile(
+                title: Text('عضوية VIP - مستواك ${store.vip}'),
+                subtitle: const Text('الترقية بـ 2000 عملة'),
+                trailing: FilledButton(
+                  onPressed: () {
+                    if (store.spend(2000, 'ترقية VIP')) {
+                      store.update(() => store.vip++);
+                    } else {
+                      toast(context, 'رصيدك لا يكفي');
+                    }
+                  },
+                  child: const Text('ترقية'),
+                ),
+              ),
+            ),
+            for (final item in store.shop)
+              ListTile(
+                title: Text(item.name),
+                subtitle: Text('${item.type} - ${item.price} عملة'),
+                trailing: FilledButton(
+                  onPressed: store.owned.contains(item.name)
+                      ? null
+                      : () {
+                          if (store.spend(item.price, item.name)) {
+                            store.update(() => store.owned.add(item.name));
+                          } else {
+                            toast(context, 'رصيدك لا يكفي');
+                          }
+                        },
+                  child: Text(
+                      store.owned.contains(item.name) ? 'مملوك' : 'شراء'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ===== لوحة التحكم =====
+class AdminScreen extends StatelessWidget {
+  const AdminScreen({super.key});
+
+  Future<int?> askNumber(BuildContext context, String title) async =>
+      int.tryParse(await askText(context, '$title (أرقام إنجليزية)') ?? '');
+
+  Widget section(String title, List<Widget> children) =>
+      Card(child: ExpansionTile(title: Text(title), children: children));
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final isSuper = store.role == Role.superAdmin;
+        final isAdmin = isSuper || store.role == Role.admin;
+        return Scaffold(
+          appBar: AppBar(title: Text('لوحة ${roleNames[store.role]}')),
+          body: ListView(
+            children: [
+              // الدعم الفني وكل الرتب الأعلى
+              section('البلاغات (${store.reports.length})', [
+                for (final r in store.reports)
+                  ListTile(
+                    title: Text(r),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.check),
+                      onPressed: () =>
+                          store.update(() => store.reports.remove(r)),
+                    ),
+                  ),
+              ]),
+              section('تذاكر الدعم (${store.tickets.length})', [
+                for (final t in store.tickets)
+                  ListTile(
+                    title: Text(t),
+                    trailing: TextButton(
+                      child: const Text('تم الحل'),
+                      onPressed: () =>
+                          store.update(() => store.tickets.remove(t)),
+                    ),
+                  ),
+              ]),
+              section('مراجعة اللحظات', [
+                for (final m in store.moments)
+                  ListTile(
+                    title: Text('${m.author}: ${m.text}'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete),
+                      onPressed: () =>
+                          store.update(() => store.moments.remove(m)),
+                    ),
+                  ),
+              ]),
+              if (isAdmin) ...[
+                section('المستخدمين', [
+                  for (final u in [...store.users, store.me])
+                    SwitchListTile(
+                      title: Text(u),
+                      subtitle: const Text('حظر'),
+                      value: store.banned.contains(u),
+                      onChanged: (v) => store.update(() =>
+                          v ? store.banned.add(u) : store.banned.remove(u)),
+                    ),
+                ]),
+                section('مراقبة الغرف', [
+                  for (final r in store.rooms)
+                    SwitchListTile(
+                      title: Text(r.title),
+                      subtitle: const Text('إغلاق الغرفة'),
+                      value: r.closed,
+                      onChanged: (v) => store.update(() => r.closed = v),
+                    ),
+                ]),
+                section('الهدايا', [
+                  for (final g in store.gifts)
+                    ListTile(
+                      title: Text('${g.icon} ${g.name}'),
+                      trailing: Text('${g.price}'),
+                      onTap: () async {
+                        final n = await askNumber(context, 'السعر الجديد');
+                        if (n != null && n > 0) {
+                          store.update(() => g.price = n);
+                        }
+                      },
+                    ),
+                  TextButton(
+                    child: const Text('إضافة هدية'),
+                    onPressed: () async {
+                      final name = await askText(context, 'اسم الهدية');
+                      if (name == null || name.isEmpty) return;
+                      store.update(
+                          () => store.gifts.add(Gift(name, '🎉', 100)));
+                    },
+                  ),
+                ]),
+                section('طلبات السحب', [
+                  for (final w in store.withdrawals)
+                    ListTile(
+                      title: Text('${w.user}: ${w.diamonds} 💎'),
+                      subtitle: Text(w.status),
+                      trailing: w.status != 'معلق'
+                          ? null
+                          : Row(mainAxisSize: MainAxisSize.min, children: [
+                              IconButton(
+                                icon: const Icon(Icons.check),
+                                onPressed: () => store.decide(w, true),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () => store.decide(w, false),
+                              ),
+                            ]),
+                    ),
+                ]),
+                section('الوكالات', [
+                  for (final a in store.agencies)
+                    ListTile(title: Text('${a.name} - ${a.manager}')),
+                  TextButton(
+                    child: const Text('إنشاء وكالة'),
+                    onPressed: () async {
+                      final name = await askText(context, 'اسم الوكالة');
+                      if (name == null || name.isEmpty) return;
+                      store.update(() => store.agencies
+                          .add(Agency(name, 'غير محدد', {}, 20)));
+                    },
+                  ),
+                ]),
+              ],
+              if (isSuper) ...[
+                section('التقارير المالية', [
+                  ListTile(title: Text('أرباح التطبيق: ${store.earnings}')),
+                ]),
+                section('إعدادات النظام', [
+                  ListTile(
+                    title: Text('عمولة التطبيق: ${store.commission}%'),
+                    onTap: () async {
+                      final n = await askNumber(context, 'العمولة');
+                      if (n != null && n >= 0 && n <= 100) {
+                        store.update(() => store.commission = n);
+                      }
+                    },
+                  ),
+                  ListTile(
+                    title: Text('حد السحب: ${store.minWithdraw}'),
+                    onTap: () async {
+                      final n = await askNumber(context, 'حد السحب');
+                      if (n != null && n > 0) {
+                        store.update(() => store.minWithdraw = n);
+                      }
+                    },
+                  ),
+                  for (final g in store.gateways.entries)
+                    SwitchListTile(
+                      title: Text(g.key),
+                      value: g.value,
+                      onChanged: (v) =>
+                          store.update(() => store.gateways[g.key] = v),
+                    ),
+                ]),
+                section('حسابات الأدمن', [
+                  for (final a in store.admins)
+                    ListTile(title: Text(a)),
+                  TextButton(
+                    child: const Text('إضافة أدمن'),
+                    onPressed: () async {
+                      final name = await askText(context, 'اسم الأدمن');
+                      if (name == null || name.isEmpty) return;
+                      store.update(() => store.admins.add(name));
+                    },
+                  ),
+                ]),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
