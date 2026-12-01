@@ -1,0 +1,46 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Arrange files into lib folders
+        run: |
+          mkdir -p lib/screens
+          [ -f main.dart ] && mv main.dart lib/main.dart || true
+          [ -f store.dart ] && mv store.dart lib/store.dart || true
+          for f in rooms_screen inbox_screen chat_screen wallet_screen; do
+            [ -f $f.dart ] && mv $f.dart lib/screens/$f.dart || true
+          done
+          ls -R lib
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate Android project
+        run: |
+          flutter create . --platforms=android --org com.example
+          rm -rf test
+
+      - run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paid_chat-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
