@@ -1,0 +1,1029 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+void main() => runApp(const ShopApp());
+
+// ---------------- Models ----------------
+class Product {
+  final int id;
+  final String name, emoji, category, desc;
+  final double price, oldPrice, rating;
+  final int sold;
+  const Product(this.id, this.name, this.emoji, this.price, this.oldPrice,
+      this.category, this.rating, this.sold, this.desc);
+}
+
+const categories = ['الكل', 'إلكترونيات', 'أزياء', 'منزل', 'جمال'];
+
+const products = <Product>[
+  Product(1, 'سماعات بلوتوث', '🎧', 12.99, 29.99, 'إلكترونيات', 4.6, 5200, 'سماعات لاسلكية بصوت نقي وبطارية تدوم 20 ساعة.'),
+  Product(2, 'ساعة ذكية', '⌚', 19.99, 59.99, 'إلكترونيات', 4.4, 3100, 'ساعة ذكية لمتابعة النشاط والإشعارات ومقاومة للماء.'),
+  Product(3, 'شاحن سريع', '🔌', 5.49, 14.99, 'إلكترونيات', 4.8, 9800, 'شاحن 30 واط يدعم الشحن السريع لمعظم الهواتف.'),
+  Product(4, 'تيشيرت قطن', '👕', 6.99, 15.99, 'أزياء', 4.3, 7400, 'تيشيرت قطن 100% مريح ومتوفر بعدة ألوان.'),
+  Product(5, 'حذاء رياضي', '👟', 24.99, 49.99, 'أزياء', 4.5, 2600, 'حذاء رياضي خفيف بنعل مريح للمشي والجري.'),
+  Product(6, 'حقيبة ظهر', '🎒', 14.99, 34.99, 'أزياء', 4.7, 4100, 'حقيبة واسعة مقاومة للماء بمنفذ شحن USB.'),
+  Product(7, 'مصباح LED', '💡', 4.99, 12.99, 'منزل', 4.2, 6300, 'مصباح موفر للطاقة بإضاءة قابلة للتعديل.'),
+  Product(8, 'طقم أواني', '🍳', 22.99, 54.99, 'منزل', 4.6, 1900, 'طقم أواني غير لاصقة من 8 قطع.'),
+  Product(9, 'منظم مطبخ', '🧺', 7.49, 16.99, 'منزل', 4.1, 3500, 'منظم متعدد الاستخدامات يوفر مساحة المطبخ.'),
+  Product(10, 'كريم ترطيب', '🧴', 3.99, 9.99, 'جمال', 4.5, 8700, 'كريم مرطب للبشرة الجافة بتركيبة لطيفة.'),
+  Product(11, 'فرشاة مكياج', '💄', 5.99, 13.99, 'جمال', 4.4, 5600, 'طقم فرش مكياج ناعمة من 10 قطع.'),
+  Product(12, 'مجفف شعر', '💇', 16.99, 39.99, 'جمال', 4.3, 2200, 'مجفف شعر 2000 واط بثلاث درجات حرارة.'),
+];
+
+Product byId(int id) => products.firstWhere((p) => p.id == id);
+int pct(double price, double old) => ((1 - price / old) * 100).round();
+
+// ---------------- State ----------------
+class Cart extends ChangeNotifier {
+  final Map<int, int> items = {};
+  final Map<int, double> special = {};
+  int couponPercent = 0;
+  bool freeShipping = false;
+
+  void add(Product p, {double? price}) {
+    items[p.id] = (items[p.id] ?? 0) + 1;
+    if (price != null) special[p.id] = price;
+    notifyListeners();
+  }
+
+  void remove(Product p) {
+    final n = (items[p.id] ?? 0) - 1;
+    if (n <= 0) {
+      items.remove(p.id);
+      special.remove(p.id);
+    } else {
+      items[p.id] = n;
+    }
+    notifyListeners();
+  }
+
+  void setCoupon(int percent) {
+    if (percent > couponPercent) couponPercent = percent;
+    notifyListeners();
+  }
+
+  void setFreeShipping() {
+    freeShipping = true;
+    notifyListeners();
+  }
+
+  void clear() {
+    items.clear();
+    special.clear();
+    notifyListeners();
+  }
+
+  double unit(Product p) => special[p.id] ?? p.price;
+  int get count => items.values.fold(0, (a, b) => a + b);
+  double get subtotal =>
+      items.entries.fold(0.0, (s, e) => s + unit(byId(e.key)) * e.value);
+  double get discount => subtotal * couponPercent / 100;
+  double get shipping =>
+      items.isEmpty || freeShipping || subtotal >= 15 ? 0 : 2.99;
+  double get total => subtotal - discount + shipping;
+}
+
+class Favs extends ChangeNotifier {
+  final Set<int> ids = {};
+  void toggle(int id) {
+    ids.contains(id) ? ids.remove(id) : ids.add(id);
+    notifyListeners();
+  }
+}
+
+class Order {
+  final int id;
+  final List<String> lines;
+  final double total;
+  final DateTime date;
+  final String payment;
+  Order(this.id, this.lines, this.total, this.date, this.payment);
+}
+
+class Orders extends ChangeNotifier {
+  final List<Order> list = [];
+  void add(Order o) {
+    list.insert(0, o);
+    notifyListeners();
+  }
+}
+
+final cart = Cart();
+final favs = Favs();
+final orders = Orders();
+
+String money(double v) => '\$${v.toStringAsFixed(2)}';
+
+void toast(BuildContext context, String msg) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+}
+
+// ---------------- App ----------------
+class ShopApp extends StatelessWidget {
+  const ShopApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'متجري',
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.deepOrange),
+      builder: (context, child) =>
+          Directionality(textDirection: TextDirection.rtl, child: child!),
+      home: const MainScreen(),
+    );
+  }
+}
+
+class MainScreen extends StatefulWidget {
+  const MainScreen({super.key});
+  @override
+  State<MainScreen> createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  int index = 0;
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      const HomePage(),
+      const FlashPage(),
+      const WheelPage(),
+      const CartPage(),
+      const ProfilePage(),
+    ];
+    return Scaffold(
+      body: SafeArea(child: pages[index]),
+      bottomNavigationBar: ListenableBuilder(
+        listenable: cart,
+        builder: (context, _) => NavigationBar(
+          selectedIndex: index,
+          onDestinationSelected: (i) => setState(() => index = i),
+          destinations: [
+            const NavigationDestination(
+                icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
+            const NavigationDestination(
+                icon: Icon(Icons.flash_on), label: 'خاطفة'),
+            const NavigationDestination(
+                icon: Icon(Icons.casino_outlined), label: 'الحظ'),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: cart.count > 0,
+                label: Text('${cart.count}'),
+                child: const Icon(Icons.shopping_cart_outlined),
+              ),
+              label: 'السلة',
+            ),
+            const NavigationDestination(
+                icon: Icon(Icons.person_outline), label: 'حسابي'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------- Product card ----------------
+class ProductCard extends StatelessWidget {
+  final Product p;
+  final double? flashPrice;
+  const ProductCard(this.p, {super.key, this.flashPrice});
+  @override
+  Widget build(BuildContext context) {
+    final price = flashPrice ?? p.price;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => ProductPage(p, flashPrice: flashPrice))),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  children: [
+                    Center(
+                        child: Text(p.emoji,
+                            style: const TextStyle(fontSize: 56))),
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: Colors.red,
+                            borderRadius: BorderRadius.circular(6)),
+                        child: Text('-${pct(price, p.oldPrice)}%',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 12)),
+                      ),
+                    ),
+                    Positioned(
+                      top: -8,
+                      left: -8,
+                      child: ListenableBuilder(
+                        listenable: favs,
+                        builder: (_, __) => IconButton(
+                          onPressed: () => favs.toggle(p.id),
+                          icon: Icon(
+                              favs.ids.contains(p.id)
+                                  ? Icons.favorite
+                                  : Icons.favorite_border,
+                              color: Colors.red,
+                              size: 22),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Row(children: [
+                const Icon(Icons.star, size: 14, color: Colors.amber),
+                Text(' ${p.rating}  •  ${p.sold}+ مبيع',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              ]),
+              Row(
+                children: [
+                  Text(money(price),
+                      style: const TextStyle(
+                          color: Colors.deepOrange,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16)),
+                  const SizedBox(width: 6),
+                  Text(money(p.oldPrice),
+                      style: const TextStyle(
+                          decoration: TextDecoration.lineThrough,
+                          color: Colors.grey,
+                          fontSize: 12)),
+                  const Spacer(),
+                  IconButton.filled(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      cart.add(p, price: flashPrice);
+                      toast(context, 'تمت إضافة ${p.name} للسلة');
+                    },
+                    icon: const Icon(Icons.add_shopping_cart, size: 18),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------- Home ----------------
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  String cat = 'الكل';
+  String query = '';
+  String sort = 'الافتراضي';
+  static const sorts = ['الافتراضي', 'الأرخص', 'الأعلى تقييمًا', 'الأكثر مبيعًا'];
+
+  @override
+  Widget build(BuildContext context) {
+    final list = products
+        .where((p) =>
+            (cat == 'الكل' || p.category == cat) && p.name.contains(query))
+        .toList();
+    if (sort == 'الأرخص') list.sort((a, b) => a.price.compareTo(b.price));
+    if (sort == 'الأعلى تقييمًا') list.sort((a, b) => b.rating.compareTo(a.rating));
+    if (sort == 'الأكثر مبيعًا') list.sort((a, b) => b.sold.compareTo(a.sold));
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          child: TextField(
+            onChanged: (v) => setState(() => query = v),
+            decoration: InputDecoration(
+              hintText: 'ابحث عن منتج...',
+              prefixIcon: const Icon(Icons.search),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(30)),
+              isDense: true,
+            ),
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+                colors: [Colors.deepOrange, Colors.orange]),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Row(
+            children: [
+              Text('🚚', style: TextStyle(fontSize: 28)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text('شحن مجاني للطلبات فوق \$15 + خصم للعضو الجديد',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            children: [
+              for (final c in categories)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Text(c),
+                    selected: cat == c,
+                    onSelected: (_) => setState(() => cat = c),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(children: [
+            Text('${list.length} منتج',
+                style: const TextStyle(color: Colors.grey)),
+            const Spacer(),
+            DropdownButton<String>(
+              value: sort,
+              underline: const SizedBox(),
+              items: [
+                for (final s in sorts) DropdownMenuItem(value: s, child: Text(s))
+              ],
+              onChanged: (v) => setState(() => sort = v!),
+            ),
+          ]),
+        ),
+        Expanded(
+          child: list.isEmpty
+              ? const Center(child: Text('لا توجد نتائج'))
+              : GridView.builder(
+                  padding: const EdgeInsets.all(8),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2, childAspectRatio: 0.74),
+                  itemCount: list.length,
+                  itemBuilder: (_, i) => ProductCard(list[i]),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------- Product details + team buying ----------------
+class ProductPage extends StatefulWidget {
+  final Product p;
+  final double? flashPrice;
+  const ProductPage(this.p, {super.key, this.flashPrice});
+  @override
+  State<ProductPage> createState() => _ProductPageState();
+}
+
+class _ProductPageState extends State<ProductPage> {
+  int joined = 0; // 0 = لم يبدأ
+  static const needed = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    final price = widget.flashPrice ?? p.price;
+    final teamPrice = price * 0.85;
+    return Scaffold(
+      appBar: AppBar(title: Text(p.name), actions: [
+        ListenableBuilder(
+          listenable: favs,
+          builder: (_, __) => IconButton(
+            onPressed: () => favs.toggle(p.id),
+            icon: Icon(
+                favs.ids.contains(p.id) ? Icons.favorite : Icons.favorite_border,
+                color: Colors.red),
+          ),
+        ),
+      ]),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Center(child: Text(p.emoji, style: const TextStyle(fontSize: 120))),
+          const SizedBox(height: 8),
+          Text(p.name,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          Row(children: [
+            const Icon(Icons.star, color: Colors.amber, size: 18),
+            Text(' ${p.rating}  •  ${p.sold}+ مبيع'),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Text(money(price),
+                style: const TextStyle(
+                    color: Colors.deepOrange,
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(width: 10),
+            Text(money(p.oldPrice),
+                style: const TextStyle(
+                    decoration: TextDecoration.lineThrough, color: Colors.grey)),
+            const SizedBox(width: 10),
+            Text('-${pct(price, p.oldPrice)}%',
+                style: const TextStyle(color: Colors.red)),
+          ]),
+          const SizedBox(height: 12),
+          Text(p.desc, style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 16),
+          Card(
+            color: Colors.orange.shade50,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('👥 شراء جماعي: ${money(teamPrice)} عند اكتمال $needed أشخاص',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: joined / needed, minHeight: 8),
+                  const SizedBox(height: 4),
+                  Text(joined == 0
+                      ? 'لم تبدأ مجموعة بعد'
+                      : 'انضم $joined من $needed'),
+                  const SizedBox(height: 8),
+                  if (joined == 0)
+                    FilledButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(
+                            text: 'https://shop.example/team/${p.id}'));
+                        setState(() => joined = 1);
+                        toast(context, 'تم نسخ رابط المجموعة، شاركه مع أصدقائك');
+                      },
+                      icon: const Icon(Icons.group_add),
+                      label: const Text('ابدأ مجموعة وانسخ الرابط'),
+                    )
+                  else if (joined < needed)
+                    OutlinedButton(
+                      onPressed: () {
+                        setState(() => joined++);
+                        if (joined == needed) {
+                          cart.add(p, price: teamPrice);
+                          toast(context,
+                              'اكتملت المجموعة! أُضيف المنتج للسلة بـ ${money(teamPrice)}');
+                        }
+                      },
+                      child: const Text('محاكاة انضمام صديق (تجريبي)'),
+                    )
+                  else
+                    const Text('✅ اكتملت المجموعة وأُضيف المنتج للسلة'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.all(12),
+        child: FilledButton.icon(
+          onPressed: () {
+            cart.add(p, price: widget.flashPrice);
+            toast(context, 'تمت إضافة ${p.name} للسلة');
+          },
+          icon: const Icon(Icons.add_shopping_cart),
+          label: const Padding(
+              padding: EdgeInsets.all(10), child: Text('أضف للسلة')),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------- Flash sale ----------------
+class FlashPage extends StatefulWidget {
+  const FlashPage({super.key});
+  @override
+  State<FlashPage> createState() => _FlashPageState();
+}
+
+class _FlashPageState extends State<FlashPage> {
+  late DateTime end;
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    end = DateTime.now().add(const Duration(hours: 3));
+    timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  String two(int n) => n.toString().padLeft(2, '0');
+
+  @override
+  Widget build(BuildContext context) {
+    var left = end.difference(DateTime.now());
+    if (left.isNegative) left = Duration.zero;
+    final flash = products.take(6).toList();
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          color: Colors.red,
+          child: Column(
+            children: [
+              const Text('⚡ عروض خاطفة ⚡',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              Text(
+                '${two(left.inHours)}:${two(left.inMinutes % 60)}:${two(left.inSeconds % 60)}',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold),
+              ),
+              const Text('خصم إضافي 30% على هذه المنتجات',
+                  style: TextStyle(color: Colors.white70)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.all(8),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2, childAspectRatio: 0.74),
+            itemCount: flash.length,
+            itemBuilder: (_, i) =>
+                ProductCard(flash[i], flashPrice: flash[i].price * 0.7),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------- Wheel ----------------
+class Prize {
+  final String label;
+  final Color color;
+  final int kind; // 0 لا شيء، 1 خصم، 2 شحن مجاني
+  final int value;
+  const Prize(this.label, this.color, this.kind, this.value);
+}
+
+const prizes = <Prize>[
+  Prize('خصم 5%', Colors.orange, 1, 5),
+  Prize('خصم 10%', Colors.red, 1, 10),
+  Prize('حظ أوفر', Colors.grey, 0, 0),
+  Prize('شحن مجاني', Colors.green, 2, 0),
+  Prize('خصم 20%', Colors.purple, 1, 20),
+  Prize('خصم 15%', Colors.blue, 1, 15),
+];
+
+class WheelPage extends StatefulWidget {
+  const WheelPage({super.key});
+  @override
+  State<WheelPage> createState() => _WheelPageState();
+}
+
+class _WheelPageState extends State<WheelPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController ctrl =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4));
+  double base = 0;
+  double target = 0;
+  bool spinning = false;
+  int spinsLeft = 3;
+  String result = 'لف العجلة واربح جائزة!';
+  final rnd = Random();
+
+  double get angle =>
+      base + (target - base) * Curves.easeOutCubic.transform(ctrl.value);
+
+  void spin() {
+    if (spinning || spinsLeft <= 0) return;
+    final i = rnd.nextInt(prizes.length);
+    final seg = 2 * pi / prizes.length;
+    final desired = 2 * pi - (i * seg + seg / 2);
+    final delta =
+        (((desired - base) % (2 * pi)) + 2 * pi) % (2 * pi) + 5 * 2 * pi;
+    setState(() {
+      spinning = true;
+      spinsLeft--;
+      target = base + delta;
+      result = '...';
+    });
+    ctrl.forward(from: 0).then((_) {
+      final pz = prizes[i];
+      if (pz.kind == 1) cart.setCoupon(pz.value);
+      if (pz.kind == 2) cart.setFreeShipping();
+      setState(() {
+        base = target;
+        ctrl.value = 0;
+        spinning = false;
+        result = pz.kind == 0
+            ? 'حظ أوفر هذه المرة 😅'
+            : '🎉 ربحت: ${pz.label} (مفعّل في سلتك)';
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            const Text('🎡 عجلة الحظ',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            const Icon(Icons.arrow_drop_down, size: 48, color: Colors.red),
+            AnimatedBuilder(
+              animation: ctrl,
+              builder: (_, __) => Transform.rotate(
+                angle: angle,
+                child: CustomPaint(
+                    size: const Size(280, 280), painter: WheelPainter()),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(result, style: const TextStyle(fontSize: 18)),
+            const SizedBox(height: 6),
+            Text('المحاولات المتبقية: $spinsLeft',
+                style: const TextStyle(color: Colors.grey)),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: (spinning || spinsLeft <= 0) ? null : spin,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                child: Text('لف العجلة', style: TextStyle(fontSize: 18)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WheelPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = prizes.length;
+    final seg = 2 * pi / n;
+    final rect = Offset.zero & size;
+    final c = size.center(Offset.zero);
+    final r = size.width / 2;
+    for (var i = 0; i < n; i++) {
+      canvas.drawArc(
+          rect, -pi / 2 + i * seg, seg, true, Paint()..color = prizes[i].color);
+      final a = -pi / 2 + i * seg + seg / 2;
+      final tp = TextPainter(
+        text: TextSpan(
+            text: prizes[i].label,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.bold)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      final pos = c + Offset(cos(a), sin(a)) * (r * 0.62);
+      canvas.save();
+      canvas.translate(pos.dx, pos.dy);
+      canvas.rotate(a + pi / 2);
+      tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+      canvas.restore();
+    }
+    canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
+// ---------------- Cart ----------------
+class CartPage extends StatelessWidget {
+  const CartPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: cart,
+      builder: (context, _) {
+        if (cart.items.isEmpty) {
+          return const Center(
+              child: Text('السلة فارغة 🛒', style: TextStyle(fontSize: 20)));
+        }
+        final entries = cart.items.entries.toList();
+        return Column(
+          children: [
+            Expanded(
+              child: ListView.builder(
+                itemCount: entries.length,
+                itemBuilder: (_, i) {
+                  final p = byId(entries[i].key);
+                  final q = entries[i].value;
+                  return ListTile(
+                    leading:
+                        Text(p.emoji, style: const TextStyle(fontSize: 34)),
+                    title: Text(p.name),
+                    subtitle: Text(money(cart.unit(p) * q)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                            onPressed: () => cart.remove(p),
+                            icon: const Icon(Icons.remove_circle_outline)),
+                        Text('$q', style: const TextStyle(fontSize: 16)),
+                        IconButton(
+                            onPressed: () => cart.add(p),
+                            icon: const Icon(Icons.add_circle_outline)),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: Colors.grey.shade300))),
+              child: Column(
+                children: [
+                  _row('المجموع', money(cart.subtotal)),
+                  if (cart.couponPercent > 0)
+                    _row('خصم الكوبون (${cart.couponPercent}%)',
+                        '-${money(cart.discount)}',
+                        color: Colors.green),
+                  _row('الشحن',
+                      cart.shipping == 0 ? 'مجاني' : money(cart.shipping)),
+                  const Divider(),
+                  _row('الإجمالي', money(cart.total), bold: true),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const CheckoutPage())),
+                      child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Text('إتمام الشراء')),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _row(String a, String b, {bool bold = false, Color? color}) {
+    final st = TextStyle(
+        fontSize: bold ? 18 : 15,
+        fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+        color: color);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [
+        Text(a, style: st),
+        const Spacer(),
+        Text(b, style: st),
+      ]),
+    );
+  }
+}
+
+// ---------------- Checkout ----------------
+class CheckoutPage extends StatefulWidget {
+  const CheckoutPage({super.key});
+  @override
+  State<CheckoutPage> createState() => _CheckoutPageState();
+}
+
+class _CheckoutPageState extends State<CheckoutPage> {
+  final key = GlobalKey<FormState>();
+  final name = TextEditingController();
+  final phone = TextEditingController();
+  final address = TextEditingController();
+  String pay = 'الدفع عند الاستلام';
+  static const methods = ['الدفع عند الاستلام', 'بطاقة بنكية (تجريبي)', 'محفظة إلكترونية (تجريبي)'];
+
+  String? req(String? v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null;
+
+  void place() {
+    if (!key.currentState!.validate()) return;
+    final lines = cart.items.entries
+        .map((e) => '${byId(e.key).emoji} ${byId(e.key).name} × ${e.value}')
+        .toList();
+    final o = Order(1000 + orders.list.length + 1, lines, cart.total,
+        DateTime.now(), pay);
+    orders.add(o);
+    cart.clear();
+    final nav = Navigator.of(context);
+    nav.popUntil((r) => r.isFirst);
+    showDialog(
+      context: nav.context,
+      builder: (_) => AlertDialog(
+        title: const Text('تم تسجيل طلبك ✅'),
+        content: Text('رقم الطلب #${o.id}\nالإجمالي: ${money(o.total)}\n(طلب تجريبي، لا يوجد دفع فعلي)'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(nav.context),
+              child: const Text('حسنًا'))
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('إتمام الشراء')),
+      body: Form(
+        key: key,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+                controller: name,
+                validator: req,
+                decoration: const InputDecoration(
+                    labelText: 'الاسم', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            TextFormField(
+                controller: phone,
+                validator: req,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                    labelText: 'رقم الهاتف', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            TextFormField(
+                controller: address,
+                validator: req,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                    labelText: 'العنوان', border: OutlineInputBorder())),
+            const SizedBox(height: 16),
+            const Text('طريقة الدفع',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final m in methods)
+                  ChoiceChip(
+                      label: Text(m),
+                      selected: pay == m,
+                      onSelected: (_) => setState(() => pay = m)),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text('الإجمالي: ${money(cart.total)}',
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            FilledButton(
+                onPressed: place,
+                child: const Padding(
+                    padding: EdgeInsets.all(10), child: Text('تأكيد الطلب'))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------- Profile ----------------
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({super.key});
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  final code = 'SHOP${Random().nextInt(9000) + 1000}';
+  int invited = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([orders, favs]),
+      builder: (context, _) {
+        final favList = favs.ids.map(byId).toList();
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text('حسابي',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Card(
+              color: Colors.orange.shade50,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('🎁 ادعُ أصدقاءك واحصل على خصم 15%',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    Text('كودك: $code    |    المنضمّون: $invited/3'),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(
+                              text: 'https://shop.example/invite/$code'));
+                          toast(context, 'تم نسخ رابط الدعوة');
+                        },
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: const Text('نسخ الرابط'),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => invited = min(3, invited + 1));
+                          if (invited == 3) {
+                            cart.setCoupon(15);
+                            toast(context, 'مبروك! تم تفعيل كوبون 15%');
+                          }
+                        },
+                        child: const Text('محاكاة (تجريبي)'),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('طلباتي (${orders.list.length})',
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            if (orders.list.isEmpty)
+              const Padding(
+                  padding: EdgeInsets.all(8), child: Text('لا توجد طلبات بعد')),
+            for (final o in orders.list)
+              Card(
+                child: ListTile(
+                  title: Text('طلب #${o.id} — ${money(o.total)}'),
+                  subtitle: Text(
+                      '${o.lines.join('\n')}\n${o.payment}  •  قيد التجهيز'),
+                  isThreeLine: true,
+                ),
+              ),
+            const SizedBox(height: 12),
+            Text('المفضلة (${favList.length})',
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            if (favList.isEmpty)
+              const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('اضغط ❤ على أي منتج لإضافته هنا')),
+            for (final p in favList)
+              ListTile(
+                leading: Text(p.emoji, style: const TextStyle(fontSize: 30)),
+                title: Text(p.name),
+                subtitle: Text(money(p.price)),
+                onTap: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => ProductPage(p))),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
